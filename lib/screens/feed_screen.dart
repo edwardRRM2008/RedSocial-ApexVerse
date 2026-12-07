@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/widget_previews.dart';
 import 'package:redsocial/screens/chats_screen.dart';
-import 'package:redsocial/screens/comunidades_screen.dart';
 import 'package:redsocial/screens/juegos_screen.dart';
 import 'package:redsocial/screens/perfil_screen.dart';
 import 'package:redsocial/screens/sedes_screen.dart';
@@ -24,7 +23,6 @@ class _FeedScreenState extends State<FeedScreen> {
         children: [
           _paginaInicio(),
           const ChatsScreen(),
-          const ComunidadesScreen(),
           const JuegosScreen(),
           const SedesScreen(),
           const PerfilScreen(),
@@ -48,11 +46,6 @@ class _FeedScreenState extends State<FeedScreen> {
             icon: Icon(Icons.chat_bubble_outline_rounded),
             selectedIcon: Icon(Icons.chat_bubble_rounded),
             label: 'Chat',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.groups_outlined),
-            selectedIcon: Icon(Icons.groups_rounded),
-            label: 'Comunidad',
           ),
           NavigationDestination(
             icon: Icon(Icons.sports_esports_outlined),

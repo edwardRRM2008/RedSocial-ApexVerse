@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:redsocial/models/comunidad.dart';
+import 'package:redsocial/models/mensaje_chat.dart';
 
 class ComunidadRepository {
   const ComunidadRepository({this.firestore});
@@ -67,6 +68,39 @@ class ComunidadRepository {
         .doc(uid)
         .snapshots()
         .map((documento) => documento.exists);
+  }
+
+  Stream<List<MensajeChat>> observarMensajes(String comunidadId) {
+    return _comunidades
+        .doc(comunidadId)
+        .collection('mensajes')
+        .orderBy('createdAt')
+        .limitToLast(100)
+        .snapshots()
+        .map(
+          (snapshot) => snapshot.docs
+              .map(
+                (documento) =>
+                    MensajeChat.fromMap(documento.id, documento.data()),
+              )
+              .toList(growable: false),
+        );
+  }
+
+  Future<void> enviarMensaje({
+    required String comunidadId,
+    required String emisorUid,
+    required String texto,
+  }) async {
+    final contenido = texto.trim();
+    if (contenido.isEmpty || contenido.length > 1000) {
+      throw ArgumentError.value(texto, 'texto', 'El mensaje no es válido.');
+    }
+    await _comunidades.doc(comunidadId).collection('mensajes').add({
+      'senderUid': emisorUid,
+      'text': contenido,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
   }
 
   Future<void> unirse(String comunidadId, String uid) async {

@@ -79,20 +79,18 @@ void main() {
       final communityId = 'comunidad-cp-fb-07';
 
       await _commit(creador.idToken, [
-        _createWithServerTimestamp(
-          'comunidades/$communityId',
-          {
-            'nombre': {'stringValue': 'Dart Colaborativo'},
-            'descripcion': {'stringValue': 'Comunidad de prueba'},
-            'categoria': {'stringValue': 'Tecnologia'},
-            'creadorUid': {'stringValue': creador.uid},
-            'miembros': {'integerValue': '1'},
-          },
-          'createdAt',
-        ),
+        _createWithServerTimestamp('comunidades/$communityId', {
+          'nombre': {'stringValue': 'Dart Colaborativo'},
+          'descripcion': {'stringValue': 'Comunidad de prueba'},
+          'categoria': {'stringValue': 'Tecnologia'},
+          'creadorUid': {'stringValue': creador.uid},
+          'miembros': {'integerValue': '1'},
+        }, 'createdAt'),
         _createWithServerTimestamp(
           'comunidades/$communityId/miembros/${creador.uid}',
-          {'uid': {'stringValue': creador.uid}},
+          {
+            'uid': {'stringValue': creador.uid},
+          },
           'createdAt',
         ),
       ]);
@@ -108,6 +106,67 @@ void main() {
       expect(response.statusCode, 200, reason: response.body);
       expect(response.body, contains('Dart Colaborativo'));
     });
+
+    test(
+      'CP-FB-08: solo los miembros pueden escribir en chat grupal',
+      () async {
+        final miembro = await _createUser('cp-fb-08-miembro');
+        final intruso = await _createUser('cp-fb-08-intruso');
+        final communityId =
+            'comunidad-cp-fb-08-${DateTime.now().microsecondsSinceEpoch}';
+
+        await _commit(miembro.idToken, [
+          _createWithServerTimestamp('comunidades/$communityId', {
+            'nombre': {'stringValue': 'Chat privado'},
+            'descripcion': {'stringValue': 'Solo para miembros'},
+            'categoria': {'stringValue': 'Prueba'},
+            'creadorUid': {'stringValue': miembro.uid},
+            'miembros': {'integerValue': '1'},
+          }, 'createdAt'),
+          _createWithServerTimestamp(
+            'comunidades/$communityId/miembros/${miembro.uid}',
+            {
+              'uid': {'stringValue': miembro.uid},
+            },
+            'createdAt',
+          ),
+        ]);
+
+        final mensajePath = 'comunidades/$communityId/mensajes/mensaje-1';
+        final mensaje = _createWithServerTimestamp(mensajePath, {
+          'senderUid': {'stringValue': miembro.uid},
+          'text': {'stringValue': 'Hola, grupo'},
+        }, 'createdAt');
+        await _commit(miembro.idToken, [mensaje]);
+
+        final respuestaMiembro = await _client.get(
+          _documentUri(mensajePath),
+          headers: _firestoreHeaders(miembro.idToken),
+        );
+        expect(respuestaMiembro.statusCode, 200, reason: respuestaMiembro.body);
+
+        final respuestaIntruso = await _client.post(
+          Uri.parse(
+            '$_firestoreBaseUrl/v1/projects/$_projectId/'
+            'databases/(default)/documents:commit',
+          ),
+          headers: _firestoreHeaders(intruso.idToken),
+          body: jsonEncode({
+            'writes': [
+              _createWithServerTimestamp(
+                'comunidades/$communityId/mensajes/mensaje-2',
+                {
+                  'senderUid': {'stringValue': intruso.uid},
+                  'text': {'stringValue': 'No soy miembro'},
+                },
+                'createdAt',
+              ),
+            ],
+          }),
+        );
+        _expectPermissionDenied(respuestaIntruso);
+      },
+    );
 
     test(
       'CP-FB-06: promedio de 100 inicios de sesión concurrentes menor a 500 ms',

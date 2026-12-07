@@ -225,6 +225,62 @@ service cloud.firestore {
             /databases/$(database)/documents/comunidades/$(communityId)
           );
       }
+
+      match /mensajes/{messageId} {
+        function esMiembro() {
+          return isAuthenticated() &&
+            exists(
+              /databases/$(database)/documents/comunidades/$(communityId)/miembros/$(request.auth.uid)
+            );
+        }
+
+        allow read: if esMiembro();
+        allow create: if esMiembro() &&
+          request.resource.data.keys().hasAll([
+            'senderUid',
+            'text',
+            'createdAt'
+          ]) &&
+          request.resource.data.keys().hasOnly([
+            'senderUid',
+            'text',
+            'createdAt'
+          ]) &&
+          request.resource.data.senderUid == request.auth.uid &&
+          request.resource.data.text is string &&
+          request.resource.data.text.size() > 0 &&
+          request.resource.data.text.size() <= 1000 &&
+          request.resource.data.createdAt is timestamp &&
+          request.resource.data.createdAt == request.time;
+      }
+
+      match /mensajes/{messageId} {
+        function esMiembro() {
+          return isAuthenticated() &&
+            exists(
+              /databases/$(database)/documents/comunidades/$(communityId)/miembros/$(request.auth.uid)
+            );
+        }
+
+        allow read: if esMiembro();
+        allow create: if esMiembro() &&
+          request.resource.data.keys().hasAll([
+            'senderUid',
+            'text',
+            'createdAt'
+          ]) &&
+          request.resource.data.keys().hasOnly([
+            'senderUid',
+            'text',
+            'createdAt'
+          ]) &&
+          request.resource.data.senderUid == request.auth.uid &&
+          request.resource.data.text is string &&
+          request.resource.data.text.size() > 0 &&
+          request.resource.data.text.size() <= 1000 &&
+          request.resource.data.createdAt is timestamp &&
+          request.resource.data.createdAt == request.time;
+      }
     }
 
     match /seguidos/{followerUid}/usuarios/{followedUid} {
