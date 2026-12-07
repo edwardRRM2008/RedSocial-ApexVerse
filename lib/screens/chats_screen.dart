@@ -6,6 +6,7 @@ import 'package:redsocial/models/chat_conversacion.dart';
 import 'package:redsocial/models/mensaje_chat.dart';
 import 'package:redsocial/models/perfil_publico.dart';
 import 'package:redsocial/screens/buscar_usuarios_screen.dart';
+import 'package:redsocial/screens/comunidades_screen.dart';
 import 'package:redsocial/services/chat_repository.dart';
 import 'package:redsocial/services/perfil_repository.dart';
 import 'package:redsocial/services/seguimiento_repository.dart';
@@ -76,6 +77,15 @@ class _ChatsScreenState extends State<ChatsScreen> {
           seguimientoRepository: widget.seguimientoRepository,
           onOpenChat: _seleccionarConversacion,
         ),
+      ),
+    );
+  }
+
+  Future<void> _abrirComunidades() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (_) => ComunidadesScreen(firebaseUid: _currentUid),
       ),
     );
   }
@@ -180,6 +190,12 @@ class _ChatsScreenState extends State<ChatsScreen> {
           key: const Key('chats_search_button'),
           onPressed: _abrirBusqueda,
           child: const Text('BUSCAR'),
+        ),
+        const SizedBox(width: 4),
+        OutlinedButton(
+          key: const Key('chats_communities_button'),
+          onPressed: _abrirComunidades,
+          child: const Text('GRUPOS'),
         ),
         const SizedBox(width: 8),
       ],
