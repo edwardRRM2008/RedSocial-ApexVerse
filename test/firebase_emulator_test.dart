@@ -169,6 +169,73 @@ void main() {
     );
 
     test(
+      'CP-FB-09: una publicación solo la leen los destinatarios indicados',
+      () async {
+        final autor = await _createUser('cp-fb-09-autor');
+        final destinatario = await _createUser('cp-fb-09-destinatario');
+        final intruso = await _createUser('cp-fb-09-intruso');
+        final postId = 'publicacion-cp-fb-09';
+        final postPath = 'publicaciones/$postId';
+
+        await _commit(autor.idToken, [
+          _createWithServerTimestamp(postPath, {
+            'autorUid': {'stringValue': autor.uid},
+            'autorNombreUsuario': {'stringValue': 'autor_cp_fb_09'},
+            'texto': {'stringValue': 'Hola, seguidores'},
+            'visiblePara': {
+              'arrayValue': {
+                'values': [
+                  {'stringValue': autor.uid},
+                  {'stringValue': destinatario.uid},
+                ],
+              },
+            },
+          }, 'createdAt'),
+        ]);
+
+        final lecturaDestinatario = await _client.get(
+          _documentUri(postPath),
+          headers: _firestoreHeaders(destinatario.idToken),
+        );
+        expect(
+          lecturaDestinatario.statusCode,
+          200,
+          reason: lecturaDestinatario.body,
+        );
+
+        final resultadoFeed = await _client.post(
+          Uri.parse(
+            '$_firestoreBaseUrl/v1/projects/$_projectId/'
+            'databases/(default)/documents:runQuery',
+          ),
+          headers: _firestoreHeaders(destinatario.idToken),
+          body: jsonEncode({
+            'structuredQuery': {
+              'from': [
+                {'collectionId': 'publicaciones'},
+              ],
+              'where': {
+                'fieldFilter': {
+                  'field': {'fieldPath': 'visiblePara'},
+                  'op': 'ARRAY_CONTAINS',
+                  'value': {'stringValue': destinatario.uid},
+                },
+              },
+            },
+          }),
+        );
+        expect(resultadoFeed.statusCode, 200, reason: resultadoFeed.body);
+        expect(resultadoFeed.body, contains(postId));
+
+        final lecturaIntruso = await _client.get(
+          _documentUri(postPath),
+          headers: _firestoreHeaders(intruso.idToken),
+        );
+        _expectPermissionDenied(lecturaIntruso);
+      },
+    );
+
+    test(
       'CP-FB-06: promedio de 100 inicios de sesión concurrentes menor a 500 ms',
       () async {
         final user = await _createUser('cp-fb-06');

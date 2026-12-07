@@ -187,43 +187,30 @@ service cloud.firestore {
       }
 
       allow read: if isAuthenticated();
-<<<<<<< HEAD
       allow create: if isAuthenticated() && validCommunityCreate();
       allow update: if isAuthenticated() &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'miembros'
         ]) &&
         resource.data.miembros is int &&
-=======
-      allow create: if isAuthenticated() &&
-        validCommunityCreate();
-      allow update: if isAuthenticated() &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['miembros']) &&
->>>>>>> feature/communities
         request.resource.data.miembros is int &&
         request.resource.data.miembros >= 0 &&
         request.resource.data.miembros <= 100000000 &&
         (
           (
             request.resource.data.miembros == resource.data.miembros + 1 &&
-<<<<<<< HEAD
             !exists(
               /databases/$(database)/documents/comunidades/$(communityId)/miembros/$(request.auth.uid)
             ) &&
-=======
->>>>>>> feature/communities
             existsAfter(
               /databases/$(database)/documents/comunidades/$(communityId)/miembros/$(request.auth.uid)
             )
           ) ||
           (
             request.resource.data.miembros == resource.data.miembros - 1 &&
-<<<<<<< HEAD
             exists(
               /databases/$(database)/documents/comunidades/$(communityId)/miembros/$(request.auth.uid)
             ) &&
-=======
->>>>>>> feature/communities
             !existsAfter(
               /databases/$(database)/documents/comunidades/$(communityId)/miembros/$(request.auth.uid)
             )
@@ -246,8 +233,6 @@ service cloud.firestore {
             /databases/$(database)/documents/comunidades/$(communityId)
           );
       }
-<<<<<<< HEAD
-=======
 
       match /mensajes/{messageId} {
         function esMiembro() {
@@ -277,34 +262,7 @@ service cloud.firestore {
           request.resource.data.createdAt == request.time;
       }
 
-      match /mensajes/{messageId} {
-        function esMiembro() {
-          return isAuthenticated() &&
-            exists(
-              /databases/$(database)/documents/comunidades/$(communityId)/miembros/$(request.auth.uid)
-            );
-        }
 
-        allow read: if esMiembro();
-        allow create: if esMiembro() &&
-          request.resource.data.keys().hasAll([
-            'senderUid',
-            'text',
-            'createdAt'
-          ]) &&
-          request.resource.data.keys().hasOnly([
-            'senderUid',
-            'text',
-            'createdAt'
-          ]) &&
-          request.resource.data.senderUid == request.auth.uid &&
-          request.resource.data.text is string &&
-          request.resource.data.text.size() > 0 &&
-          request.resource.data.text.size() <= 1000 &&
-          request.resource.data.createdAt is timestamp &&
-          request.resource.data.createdAt == request.time;
-      }
->>>>>>> feature/communities
     }
 
     match /seguidos/{followerUid}/usuarios/{followedUid} {
@@ -345,6 +303,41 @@ service cloud.firestore {
         !existsAfter(
           /databases/$(database)/documents/seguidos/$(followerUid)/usuarios/$(followedUid)
         );
+    }
+
+    match /publicaciones/{postId} {
+      allow read: if isAuthenticated() &&
+        request.auth.uid in resource.data.visiblePara;
+      allow create: if isAuthenticated() &&
+        request.resource.data.keys().hasAll([
+          'autorUid',
+          'autorNombreUsuario',
+          'texto',
+          'visiblePara',
+          'createdAt'
+        ]) &&
+        request.resource.data.keys().hasOnly([
+          'autorUid',
+          'autorNombreUsuario',
+          'texto',
+          'visiblePara',
+          'createdAt'
+        ]) &&
+        request.resource.data.autorUid == request.auth.uid &&
+        request.resource.data.autorNombreUsuario is string &&
+        request.resource.data.autorNombreUsuario.size() > 0 &&
+        request.resource.data.autorNombreUsuario.size() <= 64 &&
+        request.resource.data.texto is string &&
+        request.resource.data.texto.size() > 0 &&
+        request.resource.data.texto.size() <= 2000 &&
+        request.resource.data.visiblePara is list &&
+        request.resource.data.visiblePara.size() > 0 &&
+        request.resource.data.visiblePara.size() <= 500 &&
+        request.auth.uid in request.resource.data.visiblePara &&
+        request.resource.data.createdAt is timestamp &&
+        request.resource.data.createdAt == request.time;
+      allow update: if false;
+      allow delete: if owns(resource.data.autorUid);
     }
 
     match /chats/{chatId} {
