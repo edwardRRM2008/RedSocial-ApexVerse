@@ -152,6 +152,81 @@ service cloud.firestore {
       allow delete: if owns(userId) && resource.data.uid == userId;
     }
 
+    match /comunidades/{communityId} {
+      function validCommunityCreate() {
+        let data = request.resource.data;
+        return data.keys().hasAll([
+            'nombre',
+            'descripcion',
+            'categoria',
+            'creadorUid',
+            'miembros',
+            'createdAt'
+          ]) &&
+          data.keys().hasOnly([
+            'nombre',
+            'descripcion',
+            'categoria',
+            'creadorUid',
+            'miembros',
+            'createdAt'
+          ]) &&
+          data.nombre is string &&
+          data.nombre.size() > 0 &&
+          data.nombre.size() <= 60 &&
+          data.descripcion is string &&
+          data.descripcion.size() > 0 &&
+          data.descripcion.size() <= 300 &&
+          data.categoria is string &&
+          data.categoria.size() > 0 &&
+          data.categoria.size() <= 40 &&
+          data.creadorUid == request.auth.uid &&
+          data.miembros == 1 &&
+          data.createdAt is timestamp &&
+          data.createdAt == request.time;
+      }
+
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() &&
+        validCommunityCreate();
+      allow update: if isAuthenticated() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['miembros']) &&
+        request.resource.data.miembros is int &&
+        request.resource.data.miembros >= 0 &&
+        request.resource.data.miembros <= 100000000 &&
+        (
+          (
+            request.resource.data.miembros == resource.data.miembros + 1 &&
+            existsAfter(
+              /databases/$(database)/documents/comunidades/$(communityId)/miembros/$(request.auth.uid)
+            )
+          ) ||
+          (
+            request.resource.data.miembros == resource.data.miembros - 1 &&
+            !existsAfter(
+              /databases/$(database)/documents/comunidades/$(communityId)/miembros/$(request.auth.uid)
+            )
+          )
+        );
+
+      match /miembros/{memberUid} {
+        allow read: if isAuthenticated();
+        allow create: if owns(memberUid) &&
+          request.resource.data.keys().hasAll(['uid', 'createdAt']) &&
+          request.resource.data.keys().hasOnly(['uid', 'createdAt']) &&
+          request.resource.data.uid == memberUid &&
+          request.resource.data.createdAt is timestamp &&
+          request.resource.data.createdAt == request.time &&
+          existsAfter(
+            /databases/$(database)/documents/comunidades/$(communityId)
+          );
+        allow delete: if owns(memberUid) &&
+          existsAfter(
+            /databases/$(database)/documents/comunidades/$(communityId)
+          );
+      }
+    }
+
     match /seguidos/{followerUid}/usuarios/{followedUid} {
       allow read: if isAuthenticated();
       allow create: if owns(followerUid) &&

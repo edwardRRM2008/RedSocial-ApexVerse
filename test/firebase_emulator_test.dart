@@ -74,6 +74,41 @@ void main() {
       _expectPermissionDenied(response);
     });
 
+    test('CP-FB-07: usuario autenticado crea y lista una comunidad', () async {
+      final creador = await _createUser('cp-fb-07');
+      final communityId = 'comunidad-cp-fb-07';
+
+      await _commit(creador.idToken, [
+        _createWithServerTimestamp(
+          'comunidades/$communityId',
+          {
+            'nombre': {'stringValue': 'Dart Colaborativo'},
+            'descripcion': {'stringValue': 'Comunidad de prueba'},
+            'categoria': {'stringValue': 'Tecnologia'},
+            'creadorUid': {'stringValue': creador.uid},
+            'miembros': {'integerValue': '1'},
+          },
+          'createdAt',
+        ),
+        _createWithServerTimestamp(
+          'comunidades/$communityId/miembros/${creador.uid}',
+          {'uid': {'stringValue': creador.uid}},
+          'createdAt',
+        ),
+      ]);
+
+      final response = await _client.get(
+        Uri.parse(
+          '$_firestoreBaseUrl/v1/projects/$_projectId/'
+          'databases/(default)/documents/comunidades',
+        ),
+        headers: _firestoreHeaders(creador.idToken),
+      );
+
+      expect(response.statusCode, 200, reason: response.body);
+      expect(response.body, contains('Dart Colaborativo'));
+    });
+
     test(
       'CP-FB-06: promedio de 100 inicios de sesión concurrentes menor a 500 ms',
       () async {
