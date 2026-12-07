@@ -106,6 +106,65 @@ void main() {
         );
       },
     );
+
+    test(
+      'CP-FB-07: mensaje crea una notificación para el destinatario',
+      () async {
+        final emisor = await _createUser('cp-fb-07-emisor');
+        final destinatario = await _createUser('cp-fb-07-destinatario');
+        await _crearSeguimientoMutuo(emisor, destinatario);
+
+        final chatId = _idChat(emisor.uid, destinatario.uid);
+        await _crearChat(emisor, destinatario, chatId);
+        const messageId = 'mensaje-cp-fb-07';
+        const notificationId = 'notificacion-cp-fb-07';
+        final chatPath =
+            'projects/$_projectId/databases/(default)/documents/chats/$chatId';
+
+        await _commit(emisor.idToken, [
+          {
+            'update': {
+              'name': chatPath,
+              'fields': {
+                'lastMessageId': {'stringValue': messageId},
+                'lastMessageUid': {'stringValue': emisor.uid},
+              },
+            },
+            'updateMask': {
+              'fieldPaths': ['lastMessageId', 'lastMessageUid'],
+            },
+            'updateTransforms': [
+              {'fieldPath': 'updatedAt', 'setToServerValue': 'REQUEST_TIME'},
+            ],
+          },
+          _createWithServerTimestamp('chats/$chatId/mensajes/$messageId', {
+            'senderUid': {'stringValue': emisor.uid},
+            'text': {'stringValue': 'Hola, este es un mensaje de prueba.'},
+          }, 'createdAt'),
+          _createWithServerTimestamp(
+            'notificaciones/${destinatario.uid}/items/$notificationId',
+            {
+              'titulo': {'stringValue': 'Nuevo mensaje'},
+              'cuerpo': {'stringValue': 'Hola, este es un mensaje de prueba.'},
+              'chatId': {'stringValue': chatId},
+              'mensajeId': {'stringValue': messageId},
+              'emisorUid': {'stringValue': emisor.uid},
+              'leida': {'booleanValue': false},
+            },
+            'createdAt',
+          ),
+        ]);
+
+        final response = await _client.get(
+          _documentUri(
+            'notificaciones/${destinatario.uid}/items/$notificationId',
+          ),
+          headers: _firestoreHeaders(destinatario.idToken),
+        );
+        expect(response.statusCode, 200, reason: response.body);
+        expect(response.body, contains('Hola, este es un mensaje de prueba.'));
+      },
+    );
   });
 }
 

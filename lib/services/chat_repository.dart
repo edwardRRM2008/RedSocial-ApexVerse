@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -12,6 +13,18 @@ class ChatRepositoryException implements Exception {
 
   final String operation;
   final FirebaseException firebaseException;
+}
+
+class MensajeEntranteChat {
+  const MensajeEntranteChat({
+    required this.chatId,
+    required this.emisorUid,
+    required this.texto,
+  });
+
+  final String chatId;
+  final String emisorUid;
+  final String texto;
 }
 
 class ChatRepository {
@@ -74,6 +87,68 @@ class ChatRepository {
               .reversed
               .toList(),
         );
+  }
+
+  Stream<MensajeEntranteChat> observarMensajesEntrantes(String uid) {
+    late final StreamController<MensajeEntranteChat> controller;
+    StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? subscription;
+    final ultimosMensajes = <String, String>{};
+    var inicializado = false;
+
+    controller = StreamController<MensajeEntranteChat>(
+      onListen: () {
+        subscription = _chats
+            .where('members', arrayContains: uid)
+            .snapshots()
+            .listen((snapshot) async {
+              if (!inicializado) {
+                for (final documento in snapshot.docs) {
+                  ultimosMensajes[documento.id] =
+                      documento.data()['lastMessageId'] as String? ?? '';
+                }
+                inicializado = true;
+                return;
+              }
+
+              for (final cambio in snapshot.docChanges) {
+                final datos = cambio.doc.data();
+                if (datos == null) continue;
+                final mensajeId = datos['lastMessageId'] as String? ?? '';
+                final mensajeAnterior = ultimosMensajes[cambio.doc.id];
+                ultimosMensajes[cambio.doc.id] = mensajeId;
+                if (mensajeId.isEmpty ||
+                    mensajeId == mensajeAnterior ||
+                    datos['lastMessageUid'] == uid) {
+                  continue;
+                }
+
+                try {
+                  final mensaje = await cambio.doc.reference
+                      .collection('mensajes')
+                      .doc(mensajeId)
+                      .get();
+                  final datosMensaje = mensaje.data();
+                  if (datosMensaje == null ||
+                      datosMensaje['senderUid'] == uid ||
+                      datosMensaje['text'] is! String) {
+                    continue;
+                  }
+                  controller.add(
+                    MensajeEntranteChat(
+                      chatId: cambio.doc.id,
+                      emisorUid: datosMensaje['senderUid'] as String,
+                      texto: datosMensaje['text'] as String,
+                    ),
+                  );
+                } on FirebaseException catch (error, stackTrace) {
+                  controller.addError(error, stackTrace);
+                }
+              }
+            }, onError: controller.addError);
+      },
+      onCancel: () => subscription?.cancel(),
+    );
+    return controller.stream;
   }
 
   Future<String> abrirChatDirecto(String uid, String otroUid) async {
@@ -141,6 +216,19 @@ class ChatRepository {
       if (!existente.exists) {
         throw StateError('No existe la conversación.');
       }
+      final miembros = existente.data()?['members'];
+      if (miembros is! List ||
+          miembros.length != 2 ||
+          !miembros.contains(emisorUid)) {
+        throw StateError('No perteneces a esta conversación.');
+      }
+      final destinatarioUid = miembros.firstWhere(
+        (uid) => uid != emisorUid,
+        orElse: () => '',
+      );
+      if (destinatarioUid is! String || destinatarioUid.isEmpty) {
+        throw StateError('No se pudo determinar el destinatario.');
+      }
 
       transaccion.update(chat, {
         'updatedAt': FieldValue.serverTimestamp(),
@@ -150,6 +238,20 @@ class ChatRepository {
       transaccion.set(mensaje, {
         'senderUid': emisorUid,
         'text': contenido,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+      final notificacion = _firestore
+          .collection('notificaciones')
+          .doc(destinatarioUid)
+          .collection('items')
+          .doc();
+      transaccion.set(notificacion, {
+        'titulo': 'Nuevo mensaje',
+        'cuerpo': contenido,
+        'chatId': chatId,
+        'mensajeId': mensaje.id,
+        'emisorUid': emisorUid,
+        'leida': false,
         'createdAt': FieldValue.serverTimestamp(),
       });
     });

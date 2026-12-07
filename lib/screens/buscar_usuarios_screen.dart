@@ -117,7 +117,7 @@ class _BuscarUsuariosScreenState extends State<BuscarUsuariosScreen> {
               textInputAction: TextInputAction.search,
               onChanged: _alCambiarBusqueda,
               decoration: InputDecoration(
-                hintText: 'Buscar por username',
+                hintText: 'Buscar username exacto',
                 prefixText: '@',
                 prefixIcon: const Icon(Icons.search_rounded),
                 suffixIcon: _consulta.isEmpty

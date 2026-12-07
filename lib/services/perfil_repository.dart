@@ -89,22 +89,26 @@ class PerfilRepository {
   }
 
   Future<List<PerfilPublico>> buscarPerfilesPublicos(String consulta) async {
-    final username = consulta.trim().replaceFirst(RegExp(r'^@'), '').toLowerCase();
+    final username = consulta
+        .trim()
+        .replaceFirst(RegExp(r'^@'), '')
+        .toLowerCase();
     if (username.isEmpty) return const [];
 
     final resultado = await _perfilesPublicos
-        .where('usernameSearch', isGreaterThanOrEqualTo: username)
-        .where(
-          'usernameSearch',
-          isLessThanOrEqualTo: '$username\uf8ff',
-        )
-        .orderBy('usernameSearch')
-        .limit(25)
+        .where('usernameSearch', isEqualTo: username)
+        .limit(10)
         .get();
 
-    return resultado.docs
-        .map((documento) => PerfilPublico.fromMap(documento.id, documento.data()))
-        .toList();
+    final perfilesPorUsername = <String, PerfilPublico>{};
+    for (final documento in resultado.docs) {
+      final perfil = PerfilPublico.fromMap(documento.id, documento.data());
+      perfilesPorUsername.putIfAbsent(
+        perfil.nombreUsuario.toLowerCase(),
+        () => perfil,
+      );
+    }
+    return perfilesPorUsername.values.toList(growable: false);
   }
 
   Future<PerfilPublico?> cargarPerfilPublico(String firebaseUid) async {
