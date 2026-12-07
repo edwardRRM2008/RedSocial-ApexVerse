@@ -3,6 +3,11 @@
     "dart": {
       "command": "dart",
       "args": ["mcp-server"]
+    },
+    "firebase": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "firebase-tools@latest", "mcp"]
     }
   }
 }

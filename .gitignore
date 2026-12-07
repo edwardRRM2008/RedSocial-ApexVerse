@@ -48,3 +48,40 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Flutter
+# Generated plugin/package registration and pub metadata; do not commit machine-local output.
+.flutter-plugins
+.packages
+# Build outputs in root, android/, ios/, and nested packages; regenerate locally.
+build/
+
+# Android
+# Machine-local Android SDK/Gradle settings; never share.
+android/local.properties
+
+# iOS
+# CocoaPods, Flutter symlinks, and generated podspec; regenerate locally.
+ios/Pods/
+ios/.symlinks/
+ios/Flutter/Flutter.podspec
+
+# Firebase
+# Firebase service configuration files can contain API keys/project credentials.
+google-services.json
+GoogleService-Info.plist
+# Firebase Admin service-account keys must never be committed.
+*-firebase-adminsdk-*.json
+
+# IDE
+# Editor/OS backups and temp files; keep personal IDE state out of Git.
+*.bak
+*.tmp
+Thumbs.db
+
+# Secretos
+# Environment secrets and signing credentials; keep only local or in a secret manager.
+.env*
+key.properties
+*.jks
+*.keystore

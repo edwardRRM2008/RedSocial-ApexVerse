@@ -99,7 +99,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         const SizedBox(height: 32),
 
                         const Text(
-                          'Bienvenido',
+                          'Bienvenidos',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             color: _negroApex,

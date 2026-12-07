@@ -9,7 +9,9 @@ import 'package:redsocial/screens/editar_perfil_screen.dart';
 import 'package:redsocial/screens/login_screen.dart';
 import 'package:redsocial/services/auth_service.dart';
 import 'package:redsocial/services/perfil_repository.dart';
+import 'package:redsocial/services/seguimiento_repository.dart';
 import 'package:redsocial/widgets/apex_ui.dart';
+import 'package:redsocial/widgets/seguimiento_stats.dart';
 import 'package:sqflite/sqflite.dart';
 
 class PerfilScreen extends StatefulWidget {
@@ -17,11 +19,13 @@ class PerfilScreen extends StatefulWidget {
     super.key,
     this.authService = const AuthService(),
     this.perfilRepository = const PerfilRepository(),
+    this.seguimientoRepository = const SeguimientoRepository(),
     this.firebaseUid,
   });
 
   final AuthService authService;
   final PerfilRepository perfilRepository;
+  final SeguimientoRepository seguimientoRepository;
   final String? firebaseUid;
 
   @override
@@ -44,12 +48,8 @@ class _PerfilScreenState extends State<PerfilScreen> {
   Future<void> _cargarPerfil() async {
     if (widget.firebaseUid == null && Firebase.apps.isEmpty) {
       setState(() {
-        _perfil = const PerfilUsuario(
-          nombre: 'Edward Martínez',
-          nombreUsuario: 'edward_m',
-          sobreMi: 'Gamer, creador y fan de las buenas partidas.',
-        );
         _cargandoPerfil = false;
+        _errorAlCargar = true;
       });
       return;
     }
@@ -79,6 +79,26 @@ class _PerfilScreenState extends State<PerfilScreen> {
         _perfil = perfil;
         _cargandoPerfil = false;
       });
+      if (widget.firebaseUid == null) {
+        try {
+          await widget.perfilRepository.asegurarPerfilPublico(
+            firebaseUid,
+            perfil,
+          );
+        } on FirebaseException catch (error) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              SnackBar(
+                content: Text(
+                  'No se pudo sincronizar tu perfil para la búsqueda '
+                  '(${error.code}).',
+                ),
+              ),
+            );
+        }
+      }
     } on DatabaseException {
       if (!mounted) return;
       setState(() {
@@ -206,7 +226,6 @@ class _PerfilScreenState extends State<PerfilScreen> {
                         style: const TextStyle(color: apexMuted),
                       ),
                       const SizedBox(height: 12),
-                      const _EstadoPerfil(),
                       const SizedBox(height: 16),
                       OutlinedButton.icon(
                         key: const Key('profile_edit_button'),
@@ -222,20 +241,13 @@ class _PerfilScreenState extends State<PerfilScreen> {
                     ],
                   ),
                 ),
-                const ApexCard(
-                  child: Row(
-                    children: [
-                      _EstadisticaPerfil(
-                        valor: '24',
-                        etiqueta: 'Publicaciones',
-                      ),
-                      _SeparadorEstadistica(),
-                      _EstadisticaPerfil(valor: '1.2k', etiqueta: 'Seguidores'),
-                      _SeparadorEstadistica(),
-                      _EstadisticaPerfil(valor: '380', etiqueta: 'Siguiendo'),
-                    ],
+                if (Firebase.apps.isNotEmpty && _firebaseUid != null)
+                  SeguimientoStats(
+                    uid: _firebaseUid!,
+                    viewerUid: _firebaseUid,
+                    seguimientoRepository: widget.seguimientoRepository,
+                    perfilRepository: widget.perfilRepository,
                   ),
-                ),
                 const ApexSectionTitle('Sobre mí'),
                 ApexCard(
                   child: Text(
@@ -243,40 +255,6 @@ class _PerfilScreenState extends State<PerfilScreen> {
                         ? 'Aún no has agregado una descripción.'
                         : perfil.sobreMi,
                     style: const TextStyle(color: apexMuted, height: 1.5),
-                  ),
-                ),
-                const ApexSectionTitle('Mis juegos'),
-                const Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    _EtiquetaJuego('Apex Legends', Icons.bolt_rounded),
-                    _EtiquetaJuego('Valorant', Icons.gps_fixed_rounded),
-                    _EtiquetaJuego('Overwatch 2', Icons.shield_outlined),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                const ApexSectionTitle('Actividad reciente'),
-                const ApexCard(
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.emoji_events_outlined,
-                        color: apexOrange,
-                        size: 28,
-                      ),
-                      SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          'Ganaste una partida 1 a 1',
-                          style: TextStyle(
-                            color: apexInk,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                      Text('hace 2 h', style: TextStyle(color: apexMuted)),
-                    ],
                   ),
                 ),
               ],
@@ -292,90 +270,6 @@ class _PerfilScreenState extends State<PerfilScreen> {
         .take(2);
     final iniciales = partes.map((parte) => parte[0]).join().toUpperCase();
     return iniciales.isEmpty ? '?' : iniciales;
-  }
-}
-
-class _EstadoPerfil extends StatelessWidget {
-  const _EstadoPerfil();
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: const Color(0xFFFFF1E8),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: const Padding(
-        padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        child: Text(
-          'EN LÍNEA',
-          style: TextStyle(
-            color: apexOrange,
-            fontSize: 11,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 0.7,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _EstadisticaPerfil extends StatelessWidget {
-  const _EstadisticaPerfil({required this.valor, required this.etiqueta});
-
-  final String valor;
-  final String etiqueta;
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: Column(
-        children: [
-          Text(
-            valor,
-            style: const TextStyle(
-              color: apexInk,
-              fontSize: 19,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-          const SizedBox(height: 3),
-          Text(
-            etiqueta,
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: apexMuted, fontSize: 11),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SeparadorEstadistica extends StatelessWidget {
-  const _SeparadorEstadistica();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(height: 34, width: 1, color: apexBorder);
-  }
-}
-
-class _EtiquetaJuego extends StatelessWidget {
-  const _EtiquetaJuego(this.nombre, this.icono);
-
-  final String nombre;
-  final IconData icono;
-
-  @override
-  Widget build(BuildContext context) {
-    return Chip(
-      avatar: Icon(icono, color: apexOrange, size: 17),
-      label: Text(nombre),
-      backgroundColor: Colors.white,
-      side: const BorderSide(color: apexBorder),
-      labelStyle: const TextStyle(color: apexInk, fontWeight: FontWeight.w600),
-    );
   }
 }
 

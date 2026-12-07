@@ -1,0 +1,235 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function owns(uid) {
+      return isAuthenticated() && request.auth.uid == uid;
+    }
+
+    function validFollow(uid) {
+      let data = request.resource.data;
+      return data.keys().hasAll(['uid', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'createdAt']) &&
+        data.uid is string &&
+        data.uid == uid &&
+        data.createdAt is timestamp &&
+        data.createdAt == request.time;
+    }
+
+    function areMutualFollowers(uidA, uidB) {
+      return exists(
+          /databases/$(database)/documents/seguidos/$(uidA)/usuarios/$(uidB)
+        ) &&
+        exists(
+          /databases/$(database)/documents/seguidos/$(uidB)/usuarios/$(uidA)
+        );
+    }
+
+    function isChatParticipant(chatId) {
+      let chat = get(
+        /databases/$(database)/documents/chats/$(chatId)
+      ).data;
+      return isAuthenticated() &&
+        chat.members is list &&
+        chat.members.size() == 2 &&
+        request.auth.uid in chat.members;
+    }
+
+    function hasMutualChatAccess(chatId) {
+      let chat = get(
+        /databases/$(database)/documents/chats/$(chatId)
+      ).data;
+      return isChatParticipant(chatId) &&
+        areMutualFollowers(chat.members[0], chat.members[1]);
+    }
+
+    function validChatMembers(members) {
+      return members is list &&
+        members.size() == 2 &&
+        members[0] is string &&
+        members[1] is string &&
+        members[0] != members[1];
+    }
+
+    function validDirectChatCreate() {
+      let data = request.resource.data;
+      return data.keys().hasAll([
+          'members',
+          'createdAt',
+          'updatedAt',
+          'lastMessageId',
+          'lastMessageUid'
+        ]) &&
+        data.keys().hasOnly([
+          'members',
+          'createdAt',
+          'updatedAt',
+          'lastMessageId',
+          'lastMessageUid'
+        ]) &&
+        validChatMembers(data.members) &&
+        request.auth.uid in data.members &&
+        areMutualFollowers(data.members[0], data.members[1]) &&
+        data.createdAt is timestamp &&
+        data.createdAt == request.time &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time &&
+        data.lastMessageId == '' &&
+        data.lastMessageUid == '';
+    }
+
+    function validChatUpdate(chatId) {
+      let data = request.resource.data;
+      let messagePath =
+        /databases/$(database)/documents/chats/$(chatId)/mensajes/$(data.lastMessageId);
+      let message = getAfter(messagePath).data;
+      return isChatParticipant(chatId) &&
+        areMutualFollowers(resource.data.members[0], resource.data.members[1]) &&
+        data.members == resource.data.members &&
+        data.diff(resource.data).affectedKeys().hasOnly([
+          'updatedAt',
+          'lastMessageId',
+          'lastMessageUid'
+        ]) &&
+        data.lastMessageId is string &&
+        data.lastMessageId.size() > 0 &&
+        data.lastMessageId.size() <= 1500 &&
+        data.lastMessageUid == request.auth.uid &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time &&
+        existsAfter(messagePath) &&
+        message.senderUid == request.auth.uid &&
+        message.text is string &&
+        message.text.size() > 0 &&
+        message.text.size() <= 1000 &&
+        message.createdAt == request.time;
+    }
+
+    match /perfiles_publicos/{userId} {
+      function isValidPublicProfile() {
+        let data = request.resource.data;
+        return data.keys().hasAll([
+            'uid',
+            'nombre',
+            'nombreUsuario',
+            'usernameSearch',
+            'sobreMi'
+          ]) &&
+          data.keys().hasOnly([
+            'uid',
+            'nombre',
+            'nombreUsuario',
+            'usernameSearch',
+            'sobreMi'
+          ]) &&
+          data.uid is string &&
+          data.uid.size() > 0 &&
+          data.uid.size() <= 128 &&
+          data.uid == userId &&
+          data.nombre is string &&
+          data.nombre.size() >= 2 &&
+          data.nombre.size() <= 100 &&
+          data.nombreUsuario is string &&
+          data.nombreUsuario.size() >= 1 &&
+          data.nombreUsuario.size() <= 64 &&
+          data.nombreUsuario.matches('^[a-z0-9._+-]+$') &&
+          data.usernameSearch == data.nombreUsuario &&
+          data.sobreMi is string &&
+          data.sobreMi.size() <= 200;
+      }
+
+      allow read: if isAuthenticated();
+      allow create: if owns(userId) &&
+        request.resource.data.uid == request.auth.uid &&
+        isValidPublicProfile();
+      allow update: if owns(userId) &&
+        request.resource.data.uid == resource.data.uid &&
+        request.resource.data.uid == request.auth.uid &&
+        isValidPublicProfile();
+      allow delete: if owns(userId) && resource.data.uid == userId;
+    }
+
+    match /seguidos/{followerUid}/usuarios/{followedUid} {
+      allow read: if isAuthenticated();
+      allow create: if owns(followerUid) &&
+        followerUid != followedUid &&
+        validFollow(followedUid) &&
+        existsAfter(
+          /databases/$(database)/documents/seguidores/$(followedUid)/usuarios/$(followerUid)
+        ) &&
+        getAfter(
+          /databases/$(database)/documents/seguidores/$(followedUid)/usuarios/$(followerUid)
+        ).data.uid == followerUid &&
+        getAfter(
+          /databases/$(database)/documents/seguidores/$(followedUid)/usuarios/$(followerUid)
+        ).data.createdAt == request.time;
+      allow delete: if owns(followerUid) &&
+        !existsAfter(
+          /databases/$(database)/documents/seguidores/$(followedUid)/usuarios/$(followerUid)
+        );
+    }
+
+    match /seguidores/{followedUid}/usuarios/{followerUid} {
+      allow read: if isAuthenticated();
+      allow create: if owns(followerUid) &&
+        followerUid != followedUid &&
+        validFollow(followerUid) &&
+        existsAfter(
+          /databases/$(database)/documents/seguidos/$(followerUid)/usuarios/$(followedUid)
+        ) &&
+        getAfter(
+          /databases/$(database)/documents/seguidos/$(followerUid)/usuarios/$(followedUid)
+        ).data.uid == followedUid &&
+        getAfter(
+          /databases/$(database)/documents/seguidos/$(followerUid)/usuarios/$(followedUid)
+        ).data.createdAt == request.time;
+      allow delete: if owns(followerUid) &&
+        !existsAfter(
+          /databases/$(database)/documents/seguidos/$(followerUid)/usuarios/$(followedUid)
+        );
+    }
+
+    match /chats/{chatId} {
+      allow get: if isAuthenticated() &&
+        resource.data.members is list &&
+        request.auth.uid in resource.data.members;
+      allow list: if isAuthenticated() &&
+        request.auth.uid in resource.data.members;
+      allow create: if isAuthenticated() && validDirectChatCreate();
+      allow update: if validChatUpdate(chatId);
+
+      match /mensajes/{messageId} {
+        allow read: if hasMutualChatAccess(chatId);
+        allow create: if hasMutualChatAccess(chatId) &&
+          request.resource.data.keys().hasAll([
+            'senderUid',
+            'text',
+            'createdAt'
+          ]) &&
+          request.resource.data.keys().hasOnly([
+            'senderUid',
+            'text',
+            'createdAt'
+          ]) &&
+          request.resource.data.senderUid == request.auth.uid &&
+          request.resource.data.text is string &&
+          request.resource.data.text.size() > 0 &&
+          request.resource.data.text.size() <= 1000 &&
+          request.resource.data.createdAt is timestamp &&
+          request.resource.data.createdAt == request.time &&
+          getAfter(
+            /databases/$(database)/documents/chats/$(chatId)
+          ).data.lastMessageId == messageId &&
+          getAfter(
+            /databases/$(database)/documents/chats/$(chatId)
+          ).data.lastMessageUid == request.auth.uid &&
+          getAfter(
+            /databases/$(database)/documents/chats/$(chatId)
+          ).data.updatedAt == request.time;
+      }
+    }
+  }
+}

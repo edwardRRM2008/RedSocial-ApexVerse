@@ -47,7 +47,7 @@ class AuthService {
       case 'user-disabled':
         return 'Esta cuenta está deshabilitada.';
       default:
-        return 'No se pudo completar la autenticación. Inténtalo de nuevo.';
+        return 'No se pudo completar la autenticación (${error.code}).';
     }
   }
 }

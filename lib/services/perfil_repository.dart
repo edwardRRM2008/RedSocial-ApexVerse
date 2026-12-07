@@ -1,14 +1,23 @@
 import 'dart:io';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 import 'package:redsocial/db/db_helper.dart';
+import 'package:redsocial/models/perfil_publico.dart';
 import 'package:redsocial/models/perfil_usuario.dart';
 import 'package:sqflite/sqflite.dart';
 
 class PerfilRepository {
-  const PerfilRepository();
+  const PerfilRepository({this.firestore});
+
+  final FirebaseFirestore? firestore;
+
+  FirebaseFirestore get _firestore => firestore ?? FirebaseFirestore.instance;
+
+  CollectionReference<Map<String, dynamic>> get _perfilesPublicos =>
+      _firestore.collection('perfiles_publicos');
 
   Future<PerfilUsuario> cargarPerfil(
     String firebaseUid, {
@@ -31,8 +40,33 @@ class PerfilRepository {
       nombreUsuario: usuarioInicial,
       sobreMi: '',
     );
-    await guardarPerfil(firebaseUid, perfil);
+    await db.insert(
+      'perfiles',
+      perfil.toMap(firebaseUid),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
     return perfil;
+  }
+
+  Future<void> asegurarPerfilPublico(
+    String firebaseUid,
+    PerfilUsuario perfil,
+  ) async {
+    final referencia = _perfilesPublicos.doc(firebaseUid);
+    await _firestore.runTransaction((transaccion) async {
+      final existente = await transaccion.get(referencia);
+      if (!existente.exists) {
+        transaccion.set(
+          referencia,
+          PerfilPublico(
+            uid: firebaseUid,
+            nombre: perfil.nombre,
+            nombreUsuario: perfil.nombreUsuario,
+            sobreMi: perfil.sobreMi,
+          ).toMap(),
+        );
+      }
+    });
   }
 
   Future<void> guardarPerfil(String firebaseUid, PerfilUsuario perfil) async {
@@ -42,6 +76,42 @@ class PerfilRepository {
       perfil.toMap(firebaseUid),
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
+    await _perfilesPublicos
+        .doc(firebaseUid)
+        .set(
+          PerfilPublico(
+            uid: firebaseUid,
+            nombre: perfil.nombre,
+            nombreUsuario: perfil.nombreUsuario,
+            sobreMi: perfil.sobreMi,
+          ).toMap(),
+        );
+  }
+
+  Future<List<PerfilPublico>> buscarPerfilesPublicos(String consulta) async {
+    final username = consulta.trim().replaceFirst(RegExp(r'^@'), '').toLowerCase();
+    if (username.isEmpty) return const [];
+
+    final resultado = await _perfilesPublicos
+        .where('usernameSearch', isGreaterThanOrEqualTo: username)
+        .where(
+          'usernameSearch',
+          isLessThanOrEqualTo: '$username\uf8ff',
+        )
+        .orderBy('usernameSearch')
+        .limit(25)
+        .get();
+
+    return resultado.docs
+        .map((documento) => PerfilPublico.fromMap(documento.id, documento.data()))
+        .toList();
+  }
+
+  Future<PerfilPublico?> cargarPerfilPublico(String firebaseUid) async {
+    final documento = await _perfilesPublicos.doc(firebaseUid).get();
+    final datos = documento.data();
+    if (!documento.exists || datos == null) return null;
+    return PerfilPublico.fromMap(documento.id, datos);
   }
 
   Future<String> guardarFoto(String firebaseUid, XFile foto) async {

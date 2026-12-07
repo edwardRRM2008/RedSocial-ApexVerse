@@ -1,35 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/widget_previews.dart';
-import 'package:redsocial/models/publicacion.dart';
-import 'package:redsocial/services/feed_repository.dart';
 import 'package:redsocial/screens/chats_screen.dart';
 import 'package:redsocial/screens/comunidades_screen.dart';
 import 'package:redsocial/screens/juegos_screen.dart';
 import 'package:redsocial/screens/perfil_screen.dart';
 import 'package:redsocial/screens/sedes_screen.dart';
 
-const _naranjaApex = Color(0xFFF97316);
-const _negroApex = Color(0xFF0B0B0F);
-const _fondoApex = Color(0xFFF5F5F7);
-
 class FeedScreen extends StatefulWidget {
-  const FeedScreen({super.key, this.feedRepository = const FeedRepository()});
-
-  final FeedRepository feedRepository;
+  const FeedScreen({super.key});
 
   @override
   State<FeedScreen> createState() => _FeedScreenState();
 }
 
 class _FeedScreenState extends State<FeedScreen> {
-  late final List<Publicacion> _publicaciones;
   int _destinoSeleccionado = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _publicaciones = widget.feedRepository.obtenerPublicaciones();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -72,7 +57,7 @@ class _FeedScreenState extends State<FeedScreen> {
           NavigationDestination(
             icon: Icon(Icons.sports_esports_outlined),
             selectedIcon: Icon(Icons.sports_esports_rounded),
-            label: 'Juegos',
+            label: 'Jugar',
           ),
           NavigationDestination(
             icon: Icon(Icons.location_on_outlined),
@@ -91,106 +76,19 @@ class _FeedScreenState extends State<FeedScreen> {
 
   Widget _paginaInicio() {
     return Scaffold(
-      backgroundColor: _fondoApex,
+      backgroundColor: const Color.fromARGB(255, 226, 226, 226),
       appBar: AppBar(
         title: Image.asset(
           key: const Key('logo_feed'),
-          'assets/images/logo_apexverse.jpeg',
-          height: 40,
+          'assets/images/logo_apexverse.png',
+          height: 160,
+          width: 180,
           fit: BoxFit.contain,
         ),
         centerTitle: true,
-        backgroundColor: Colors.white,
       ),
-      body: ListView.builder(
-        padding: const EdgeInsets.all(16),
-        itemCount: _publicaciones.length,
-        itemBuilder: (context, index) {
-          final publicacion = _publicaciones[index];
-          return _TarjetaPublicacion(
-            publicacion: publicacion,
-            alAlternarLike: () {
-              setState(publicacion.alternarLike);
-            },
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _TarjetaPublicacion extends StatelessWidget {
-  const _TarjetaPublicacion({
-    required this.publicacion,
-    required this.alAlternarLike,
-  });
-
-  final Publicacion publicacion;
-  final VoidCallback alAlternarLike;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      key: Key('publicacion_${publicacion.id}'),
-      margin: const EdgeInsets.only(bottom: 16),
-      color: Colors.white,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              publicacion.autor,
-              style: const TextStyle(
-                color: _negroApex,
-                fontWeight: FontWeight.w700,
-                fontSize: 16,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              '@${publicacion.username}',
-              style: const TextStyle(color: Color(0xFF707078)),
-            ),
-            const SizedBox(height: 12),
-            Text(publicacion.texto, style: const TextStyle(color: _negroApex)),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Text(
-                  '${publicacion.likesCount}',
-                  key: Key('contador_likes_${publicacion.id}'),
-                  style: const TextStyle(
-                    color: _negroApex,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                const Text(
-                  'Me gusta',
-                  style: TextStyle(color: Color(0xFF707078)),
-                ),
-                const Spacer(),
-                TextButton.icon(
-                  key: Key('boton_like_${publicacion.id}'),
-                  onPressed: alAlternarLike,
-                  style: TextButton.styleFrom(
-                    foregroundColor: publicacion.dioLike
-                        ? _naranjaApex
-                        : const Color(0xFF707078),
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                  ),
-                  icon: Icon(
-                    publicacion.dioLike
-                        ? Icons.favorite
-                        : Icons.favorite_border,
-                  ),
-                  label: const Text('Me gusta'),
-                ),
-              ],
-            ),
-          ],
-        ),
+      body: const Center(
+        child: Text('Aún no hay publicaciones.', key: Key('feed_empty_state')),
       ),
     );
   }

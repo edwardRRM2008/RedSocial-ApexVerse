@@ -1,268 +1,560 @@
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/widget_previews.dart';
+import 'package:redsocial/models/chat_conversacion.dart';
+import 'package:redsocial/models/mensaje_chat.dart';
+import 'package:redsocial/models/perfil_publico.dart';
+import 'package:redsocial/screens/buscar_usuarios_screen.dart';
+import 'package:redsocial/services/chat_repository.dart';
+import 'package:redsocial/services/perfil_repository.dart';
+import 'package:redsocial/services/seguimiento_repository.dart';
 import 'package:redsocial/widgets/apex_ui.dart';
 
 class ChatsScreen extends StatefulWidget {
-  const ChatsScreen({super.key});
+  const ChatsScreen({
+    super.key,
+    this.currentUid,
+    this.chatRepository = const ChatRepository(),
+    this.perfilRepository = const PerfilRepository(),
+    this.seguimientoRepository = const SeguimientoRepository(),
+  });
+
+  final String? currentUid;
+  final ChatRepository chatRepository;
+  final PerfilRepository perfilRepository;
+  final SeguimientoRepository seguimientoRepository;
 
   @override
   State<ChatsScreen> createState() => _ChatsScreenState();
 }
 
 class _ChatsScreenState extends State<ChatsScreen> {
-  final _busquedaController = TextEditingController();
-  String _filtro = 'Todos';
-
-  static const _chats = [
-    _ChatData('Lucía Martínez', '¿Jugamos una después?', 'Ahora', 'LM', 2, true),
-    _ChatData('Squad nocturno', 'Diego: ¡GG, equipo!', '12:42', 'SN', 0, true),
-    _ChatData('Mateo Ríos', 'Te mandé la invitación', 'Ayer', 'MR', 0, false),
-    _ChatData('Sofi Vega', 'Nos vemos en la comunidad', 'Ayer', 'SV', 0, false),
-    _ChatData('Edward Rosales', 'Acepta el reto', '11:53', 'ER', 7, true)
-  ];
+  PerfilPublico? _perfilSeleccionado;
+  late String? _currentUid;
+  Stream<List<ChatConversacion>>? _conversaciones;
 
   @override
-  void dispose() {
-    _busquedaController.dispose();
-    super.dispose();
+  void initState() {
+    super.initState();
+    _currentUid = _obtenerUid();
+    _crearStreamConversaciones();
+  }
+
+  @override
+  void didUpdateWidget(covariant ChatsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final uid = _obtenerUid();
+    if (uid != _currentUid ||
+        oldWidget.chatRepository != widget.chatRepository) {
+      _currentUid = uid;
+      _crearStreamConversaciones();
+    }
+  }
+
+  String? _obtenerUid() {
+    if (widget.currentUid != null) return widget.currentUid;
+    if (Firebase.apps.isEmpty) return null;
+    return FirebaseAuth.instance.currentUser?.uid;
+  }
+
+  void _crearStreamConversaciones() {
+    final uid = _currentUid;
+    _conversaciones = uid == null
+        ? null
+        : widget.chatRepository.observarConversaciones(uid);
+  }
+
+  Future<void> _abrirBusqueda() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (_) => BuscarUsuariosScreen(
+          currentUid: _currentUid,
+          chatRepository: widget.chatRepository,
+          perfilRepository: widget.perfilRepository,
+          seguimientoRepository: widget.seguimientoRepository,
+          onOpenChat: _seleccionarConversacion,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _seleccionarConversacion(PerfilPublico perfil) async {
+    final uid = _currentUid;
+    if (uid == null) return;
+    try {
+      await widget.chatRepository.abrirChatDirecto(uid, perfil.uid);
+      if (!mounted) return;
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      setState(() => _perfilSeleccionado = perfil);
+    } on ChatRepositoryException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              'No se pudo ${error.operation} '
+              '(${error.firebaseException.code}).',
+            ),
+          ),
+        );
+    } on FirebaseException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              'No se pudo abrir el chat (${error.code}). '
+              'Inténtalo de nuevo y verifica la conexión.',
+            ),
+          ),
+        );
+    }
+  }
+
+  Future<void> _abrirConversacion(ChatConversacion conversacion) async {
+    try {
+      final perfil = await widget.perfilRepository.cargarPerfilPublico(
+        conversacion.otroUsuarioUid,
+      );
+      if (!mounted) return;
+      if (perfil == null) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(content: Text('El perfil ya no está disponible.')),
+          );
+        return;
+      }
+      setState(() => _perfilSeleccionado = perfil);
+    } on FirebaseException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text('No se pudo abrir el chat (${error.code}).')),
+        );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final chats = _chats.where((chat) {
-      final coincideNombre = chat.nombre
-          .toLowerCase()
-          .contains(_busquedaController.text.toLowerCase());
-      final coincideFiltro = _filtro != 'No leídos' || chat.noLeidos > 0;
-      return coincideNombre && coincideFiltro;
-    }).toList();
+    final uid = _currentUid;
+    final perfilSeleccionado = _perfilSeleccionado;
+    if (uid == null) {
+      return const ApexPage(
+        title: 'Chats',
+        body: Center(child: Text('Inicia sesión para ver tus chats.')),
+      );
+    }
+
+    if (perfilSeleccionado != null) {
+      return ApexPage(
+        title: perfilSeleccionado.nombre,
+        subtitle: '@${perfilSeleccionado.nombreUsuario}',
+        actions: [
+          IconButton(
+            key: const Key('chat_back_to_list'),
+            tooltip: 'Volver a chats',
+            onPressed: () => setState(() => _perfilSeleccionado = null),
+            icon: const Icon(Icons.arrow_back_rounded),
+          ),
+          const SizedBox(width: 8),
+        ],
+        body: _AccesoConversacion(
+          uid: uid,
+          perfil: perfilSeleccionado,
+          chatRepository: widget.chatRepository,
+          seguimientoRepository: widget.seguimientoRepository,
+        ),
+      );
+    }
 
     return ApexPage(
-      title: 'Tus Chats',
-      subtitle: 'Conversaciones seguras y privadas',
+      title: 'Chats',
       actions: [
-        IconButton(
-          tooltip: 'Nuevo chat',
-          onPressed: () => showApexMessage(context, 'Nuevo chat'),
-          icon: const Icon(Icons.edit_square),
+        FilledButton(
+          key: const Key('chats_search_button'),
+          onPressed: _abrirBusqueda,
+          child: const Text('BUSCAR'),
         ),
         const SizedBox(width: 8),
       ],
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
-            child: TextField(
-              controller: _busquedaController,
-              onChanged: (_) => setState(() {}),
-              decoration: apexSearchDecoration('Buscar conversaciones'),
-            ),
-          ),
-          SizedBox(
-            height: 74,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              children: const [
-                _ContactoEnLinea('Lucía', 'LM', true),
-                _ContactoEnLinea('Diego', 'DR', true),
-                _ContactoEnLinea('Nico', 'NG', true),
-                _ContactoEnLinea('Sofi', 'SV', false),
-                _ContactoEnLinea('Mateo', 'MR', false),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-            child: Row(
-              children: [
-                _FiltroChat(
-                  texto: 'Todos',
-                  seleccionado: _filtro == 'Todos',
-                  alTocar: () => setState(() => _filtro = 'Todos'),
-                ),
-                const SizedBox(width: 8),
-                _FiltroChat(
-                  texto: 'No leídos',
-                  seleccionado: _filtro == 'No leídos',
-                  alTocar: () => setState(() => _filtro = 'No leídos'),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: chats.isEmpty
-                ? const Center(
-                    child: Text(
-                      'No hay conversaciones con ese nombre',
+      body: StreamBuilder<List<ChatConversacion>>(
+        stream: _conversaciones,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            final codigo = snapshot.error is FirebaseException
+                ? ' (${(snapshot.error! as FirebaseException).code})'
+                : '';
+            return Center(
+              child: Text('No se pudieron cargar las conversaciones$codigo.'),
+            );
+          }
+          if (!snapshot.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final conversaciones = snapshot.data!;
+          if (conversaciones.isEmpty) {
+            return const Center(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.chat_bubble_outline_rounded,
+                      size: 40,
+                      color: apexMuted,
+                    ),
+                    SizedBox(height: 12),
+                    Text(
+                      'Aún no hay conversaciones.',
+                      style: TextStyle(
+                        color: apexInk,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    SizedBox(height: 8),
+                    Text(
+                      'Pulsa BUSCAR, abre un perfil y toca "Enviar mensaje". '
+                      'El chat aparecerá aquí. Para chatear, deben seguirse '
+                      'mutuamente.',
+                      textAlign: TextAlign.center,
                       style: TextStyle(color: apexMuted),
                     ),
-                  )
-                : ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
-                    itemCount: chats.length,
-                    itemBuilder: (context, index) {
-                      final chat = chats[index];
-                      return _FilaChat(chat: chat);
-                    },
-                  ),
-          ),
-        ],
+                  ],
+                ),
+              ),
+            );
+          }
+          return ListView.separated(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+            itemCount: conversaciones.length,
+            separatorBuilder: (_, _) => const Divider(height: 1),
+            itemBuilder: (context, index) {
+              final conversacion = conversaciones[index];
+              return _FilaConversacion(
+                conversacion: conversacion,
+                perfilRepository: widget.perfilRepository,
+                seguimientoRepository: widget.seguimientoRepository,
+                currentUid: uid,
+                alTocar: () => _abrirConversacion(conversacion),
+              );
+            },
+          );
+        },
       ),
     );
   }
 }
 
-class _ChatData {
-  const _ChatData(
-    this.nombre,
-    this.mensaje,
-    this.hora,
-    this.iniciales,
-    this.noLeidos,
-    this.enLinea,
-  );
-
-  final String nombre;
-  final String mensaje;
-  final String hora;
-  final String iniciales;
-  final int noLeidos;
-  final bool enLinea;
-}
-
-class _ContactoEnLinea extends StatelessWidget {
-  const _ContactoEnLinea(this.nombre, this.iniciales, this.enLinea);
-
-  final String nombre;
-  final String iniciales;
-  final bool enLinea;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: 66,
-      child: Column(
-        children: [
-          ApexAvatar(
-            initials: iniciales,
-            radius: 22,
-            online: enLinea,
-            color: const Color(0xFFFFE6D5),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            nombre,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 11, color: apexMuted),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _FiltroChat extends StatelessWidget {
-  const _FiltroChat({
-    required this.texto,
-    required this.seleccionado,
+class _FilaConversacion extends StatelessWidget {
+  const _FilaConversacion({
+    required this.conversacion,
+    required this.perfilRepository,
+    required this.seguimientoRepository,
+    required this.currentUid,
     required this.alTocar,
   });
 
-  final String texto;
-  final bool seleccionado;
+  final ChatConversacion conversacion;
+  final PerfilRepository perfilRepository;
+  final SeguimientoRepository seguimientoRepository;
+  final String currentUid;
   final VoidCallback alTocar;
 
   @override
   Widget build(BuildContext context) {
-    return ChoiceChip(
-      label: Text(texto),
-      selected: seleccionado,
-      onSelected: (_) => alTocar(),
-      selectedColor: const Color(0xFFFFE6D5),
-      side: BorderSide(color: seleccionado ? apexOrange : apexBorder),
-      labelStyle: TextStyle(
-        color: seleccionado ? apexOrange : apexMuted,
-        fontWeight: FontWeight.w700,
-      ),
+    return FutureBuilder<PerfilPublico?>(
+      future: perfilRepository.cargarPerfilPublico(conversacion.otroUsuarioUid),
+      builder: (context, snapshot) {
+        final perfil = snapshot.data;
+        if (snapshot.hasError) {
+          return const ListTile(title: Text('No se pudo cargar el perfil.'));
+        }
+        if (!snapshot.hasData || perfil == null) {
+          return const ListTile(
+            leading: CircleAvatar(child: Icon(Icons.person_outline_rounded)),
+            title: Text('Cargando conversación...'),
+          );
+        }
+        return StreamBuilder<bool>(
+          stream: seguimientoRepository.observarSiSigue(currentUid, perfil.uid),
+          builder: (context, sigo) {
+            return StreamBuilder<bool>(
+              stream: seguimientoRepository.observarSiSigue(
+                perfil.uid,
+                currentUid,
+              ),
+              builder: (context, meSigue) {
+                final accesoMutuo = sigo.data == true && meSigue.data == true;
+                return ListTile(
+                  key: Key('conversation_${conversacion.id}'),
+                  leading: CircleAvatar(
+                    child: Text(
+                      perfil.nombre.isEmpty
+                          ? '?'
+                          : perfil.nombre[0].toUpperCase(),
+                    ),
+                  ),
+                  title: Text(perfil.nombre),
+                  subtitle: Text(
+                    accesoMutuo
+                        ? '@${perfil.nombreUsuario}'
+                        : 'Chat bloqueado: deben seguirse mutuamente',
+                  ),
+                  trailing: accesoMutuo
+                      ? const Icon(Icons.chevron_right_rounded)
+                      : const Icon(Icons.lock_outline_rounded),
+                  onTap: alTocar,
+                );
+              },
+            );
+          },
+        );
+      },
     );
   }
 }
 
-class _FilaChat extends StatelessWidget {
-  const _FilaChat({required this.chat});
+class _AccesoConversacion extends StatelessWidget {
+  const _AccesoConversacion({
+    required this.uid,
+    required this.perfil,
+    required this.chatRepository,
+    required this.seguimientoRepository,
+  });
 
-  final _ChatData chat;
+  final String uid;
+  final PerfilPublico perfil;
+  final ChatRepository chatRepository;
+  final SeguimientoRepository seguimientoRepository;
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(18),
-      onTap: () => showApexMessage(context, 'Chat con ${chat.nombre}'),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
-        child: Row(
-          children: [
-            ApexAvatar(
-              initials: chat.iniciales,
-              radius: 25,
-              online: chat.enLinea,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    chat.nombre,
-                    style: const TextStyle(
-                      color: apexInk,
-                      fontWeight: FontWeight.w700,
-                    ),
+    return StreamBuilder<bool>(
+      stream: seguimientoRepository.observarSiSigue(uid, perfil.uid),
+      builder: (context, sigo) {
+        if (sigo.hasError) {
+          return const Center(
+            child: Text('No se pudo validar el seguimiento.'),
+          );
+        }
+        if (!sigo.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        return StreamBuilder<bool>(
+          stream: seguimientoRepository.observarSiSigue(perfil.uid, uid),
+          builder: (context, meSigue) {
+            if (meSigue.hasError) {
+              return const Center(
+                child: Text('No se pudo validar el seguimiento.'),
+              );
+            }
+            if (!meSigue.hasData) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            if (!sigo.data! || !meSigue.data!) {
+              return const Center(
+                child: Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Text(
+                    'El historial y el envío de mensajes están bloqueados '
+                    'hasta que vuelvan a seguirse mutuamente.',
+                    textAlign: TextAlign.center,
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    chat.mensaje,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: chat.noLeidos > 0 ? apexInk : apexMuted,
-                      fontWeight: chat.noLeidos > 0
-                          ? FontWeight.w600
-                          : FontWeight.w400,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                  chat.hora,
-                  style: const TextStyle(color: apexMuted, fontSize: 11),
                 ),
-                if (chat.noLeidos > 0) ...[
-                  const SizedBox(height: 6),
-                  CircleAvatar(
-                    radius: 10,
-                    backgroundColor: apexOrange,
-                    child: Text(
-                      '${chat.noLeidos}',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
+              );
+            }
+            final chatId = ChatRepository.idChatDirecto(uid, perfil.uid);
+            return _MensajesConversacion(
+              key: ValueKey(chatId),
+              uid: uid,
+              chatId: chatId,
+              chatRepository: chatRepository,
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+class _MensajesConversacion extends StatefulWidget {
+  const _MensajesConversacion({
+    super.key,
+    required this.uid,
+    required this.chatId,
+    required this.chatRepository,
+  });
+
+  final String uid;
+  final String chatId;
+  final ChatRepository chatRepository;
+
+  @override
+  State<_MensajesConversacion> createState() => _MensajesConversacionState();
+}
+
+class _MensajesConversacionState extends State<_MensajesConversacion> {
+  final _controladorMensaje = TextEditingController();
+  late final Stream<List<MensajeChat>> _mensajes;
+  bool _enviando = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _mensajes = widget.chatRepository.observarMensajes(widget.chatId);
+  }
+
+  @override
+  void dispose() {
+    _controladorMensaje.dispose();
+    super.dispose();
+  }
+
+  Future<void> _enviar() async {
+    final texto = _controladorMensaje.text.trim();
+    if (texto.isEmpty || _enviando) return;
+
+    setState(() => _enviando = true);
+    try {
+      await widget.chatRepository.enviarMensaje(
+        chatId: widget.chatId,
+        emisorUid: widget.uid,
+        texto: texto,
+      );
+      _controladorMensaje.clear();
+    } on FirebaseException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              error.code == 'permission-denied'
+                  ? 'El chat está bloqueado hasta que vuelvan a seguirse.'
+                  : 'No se pudo enviar el mensaje (${error.code}).',
+            ),
+          ),
+        );
+    } finally {
+      if (mounted) setState(() => _enviando = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Expanded(
+          child: StreamBuilder<List<MensajeChat>>(
+            stream: _mensajes,
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                final bloqueado =
+                    snapshot.error is FirebaseException &&
+                    (snapshot.error! as FirebaseException).code ==
+                        'permission-denied';
+                return Center(
+                  child: Text(
+                    bloqueado
+                        ? 'El historial está bloqueado hasta que vuelvan a '
+                              'seguirse mutuamente.'
+                        : 'No se pudieron cargar los mensajes.',
+                    textAlign: TextAlign.center,
+                  ),
+                );
+              }
+              if (!snapshot.hasData) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              final mensajes = snapshot.data!;
+              if (mensajes.isEmpty) {
+                return const Center(child: Text('Inicia la conversación.'));
+              }
+              return ListView.builder(
+                reverse: true,
+                padding: const EdgeInsets.all(16),
+                itemCount: mensajes.length,
+                itemBuilder: (context, index) {
+                  final mensaje = mensajes[mensajes.length - index - 1];
+                  final propio = mensaje.emisorUid == widget.uid;
+                  return Align(
+                    alignment: propio
+                        ? Alignment.centerRight
+                        : Alignment.centerLeft,
+                    child: Container(
+                      constraints: const BoxConstraints(maxWidth: 300),
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: propio ? apexOrange : Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Text(
+                        mensaje.texto,
+                        style: TextStyle(
+                          color: propio ? Colors.white : apexInk,
+                        ),
                       ),
                     ),
+                  );
+                },
+              );
+            },
+          ),
+        ),
+        SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    key: const Key('chat_message_input'),
+                    controller: _controladorMensaje,
+                    minLines: 1,
+                    maxLines: 4,
+                    maxLength: 1000,
+                    textInputAction: TextInputAction.send,
+                    onSubmitted: (_) => _enviar(),
+                    decoration: const InputDecoration(
+                      hintText: 'Escribe un mensaje',
+                      counterText: '',
+                      border: OutlineInputBorder(),
+                    ),
                   ),
-                ],
+                ),
+                const SizedBox(width: 8),
+                IconButton.filled(
+                  key: const Key('chat_send_button'),
+                  tooltip: 'Enviar mensaje',
+                  onPressed: _enviando ? null : _enviar,
+                  icon: _enviando
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.send_rounded),
+                ),
               ],
             ),
-          ],
+          ),
         ),
-      ),
+      ],
     );
   }
 }

@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -110,23 +111,34 @@ class _EditarPerfilScreenState extends State<EditarPerfilScreen> {
     } on DatabaseException {
       if (!mounted) return;
       _mostrarError('No se pudieron guardar los cambios del perfil.');
+    } on FirebaseException {
+      if (!mounted) return;
+      _mostrarError(
+        'Los cambios se guardaron en el dispositivo, pero no se sincronizaron '
+        'con la búsqueda de usuarios.',
+      );
     } finally {
       if (mounted) setState(() => _guardando = false);
     }
   }
 
   String? _validarNombre(String? valor) {
-    if (valor == null || valor.trim().length < 2) {
+    final nombre = valor?.trim() ?? '';
+    if (nombre.length < 2) {
       return 'Ingresa un nombre de al menos 2 caracteres';
     }
+    if (nombre.length > 100) return 'El nombre no puede superar 100 caracteres';
     return null;
   }
 
   String? _validarUsuario(String? valor) {
     final usuario = valor?.trim() ?? '';
     if (usuario.isEmpty) return 'Ingresa tu nombre de usuario';
-    if (!RegExp(r'^[a-zA-Z0-9._]+$').hasMatch(usuario)) {
-      return 'Usa solo letras, números, puntos o guiones bajos';
+    if (usuario.length > 64) {
+      return 'El nombre de usuario no puede superar 64 caracteres';
+    }
+    if (!RegExp(r'^[a-zA-Z0-9._+-]+$').hasMatch(usuario)) {
+      return 'Usa solo letras, números, puntos, guiones o signos +';
     }
     return null;
   }
@@ -208,6 +220,7 @@ class _EditarPerfilScreenState extends State<EditarPerfilScreen> {
                     controller: _nombreController,
                     textCapitalization: TextCapitalization.words,
                     textInputAction: TextInputAction.next,
+                    maxLength: 100,
                     decoration: const InputDecoration(
                       labelText: 'Nombre',
                       border: OutlineInputBorder(),
@@ -221,6 +234,7 @@ class _EditarPerfilScreenState extends State<EditarPerfilScreen> {
                     key: const Key('edit_profile_username'),
                     controller: _usuarioController,
                     textInputAction: TextInputAction.next,
+                    maxLength: 64,
                     decoration: const InputDecoration(
                       labelText: 'Nombre de usuario',
                       prefixText: '@',
